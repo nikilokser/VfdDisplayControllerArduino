@@ -14,6 +14,9 @@ public:
   void setBottomInfo(const String &left, const String &right);
   void setNightMode(bool isNight); // Minimum яркость ночью, Maximum днём
   void setBlank(bool blank);       // true = пустой экран, false = восстановить
+  String getTopText() const;       // исходный текст верхней строки (UTF-8)
+  const String &getBottomLeft() const { return bottomLeft_; }
+  const String &getBottomRight() const { return bottomRight_; }
   void loop();
 
 private:

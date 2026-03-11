@@ -19,14 +19,14 @@ bool SettingsStore::begin()
 AppSettings SettingsStore::load()
 {
   AppSettings settings;
-  settings.timezone = AppConfig::DEFAULT_TIMEZONE;
-  settings.location = AppConfig::DEFAULT_LOCATION;
-  settings.mainText = AppConfig::DEFAULT_TEXT;
-  settings.phrases = AppConfig::DEFAULT_PHRASES;
-  settings.rotateIntervalSec = AppConfig::DEFAULT_ROTATE_INTERVAL_SEC;
-  settings.openRouterModel = AppConfig::DEFAULT_OPENROUTER_MODEL;
-  settings.openRouterPrompt =
-      "Придумай одну короткую фразу для VFD дисплея на русском языке. Не длиннее 80 символов. Без кавычек, без пояснений, только итоговая фраза.";
+  const AppDefaults defs = loadDefaults();
+  settings.timezone = defs.timezone;
+  settings.location = defs.location;
+  settings.mainText = defs.mainText;
+  settings.phrases = defs.phrases;
+  settings.rotateIntervalSec = defs.rotateIntervalSec;
+  settings.openRouterModel = defs.openRouterModel;
+  settings.openRouterPrompt = defs.openRouterPrompt;
 
   if (!ready_)
   {
@@ -35,19 +35,19 @@ AppSettings SettingsStore::load()
 
   settings.wifiSsid = prefs_.getString("wifi_ssid", prefs_.getString("ssid", ""));
   settings.wifiPassword = prefs_.getString("wifi_pass", prefs_.getString("pass", ""));
-  settings.timezone = prefs_.getString("tz", AppConfig::DEFAULT_TIMEZONE);
-  settings.location = prefs_.getString("loc", AppConfig::DEFAULT_LOCATION);
+  settings.timezone = prefs_.getString("tz", defs.timezone.c_str());
+  settings.location = prefs_.getString("loc", defs.location.c_str());
   settings.weatherApiKey = prefs_.getString("wkey", "");
-  settings.mainText = prefs_.getString("text", AppConfig::DEFAULT_TEXT);
-  settings.phrases = prefs_.getString("phrases", AppConfig::DEFAULT_PHRASES);
+  settings.mainText = prefs_.getString("text", defs.mainText.c_str());
+  settings.phrases = prefs_.getString("phrases", defs.phrases.c_str());
   settings.autoMode = prefs_.getBool("auto", false);
-  settings.rotateIntervalSec = prefs_.getUInt("rotsec", AppConfig::DEFAULT_ROTATE_INTERVAL_SEC);
+  settings.rotateIntervalSec = prefs_.getUInt("rotsec", defs.rotateIntervalSec);
   if (settings.rotateIntervalSec == 0)
-    settings.rotateIntervalSec = AppConfig::DEFAULT_ROTATE_INTERVAL_SEC;
+    settings.rotateIntervalSec = defs.rotateIntervalSec;
   settings.openRouterEnabled = prefs_.getBool("oren", false);
   settings.openRouterApiKey = prefs_.getString("orkey", "");
-  settings.openRouterPrompt = prefs_.getString("orprompt", settings.openRouterPrompt);
-  settings.openRouterModel = prefs_.getString("ormodel", AppConfig::DEFAULT_OPENROUTER_MODEL);
+  settings.openRouterPrompt = prefs_.getString("orprompt", defs.openRouterPrompt.c_str());
+  settings.openRouterModel = prefs_.getString("ormodel", defs.openRouterModel.c_str());
   settings.llmCtxLocation = prefs_.getBool("lcxloc", true);
   settings.llmCtxTime = prefs_.getBool("lcxtm", true);
   settings.llmCtxWeather = prefs_.getBool("lcxwth", true);
@@ -63,6 +63,7 @@ AppSettings SettingsStore::load()
   settings.displayOffEnabled = prefs_.getBool("doffon", false);
   settings.displayOffStartHour = prefs_.getUChar("doffst", 1);
   settings.displayOffEndHour = prefs_.getUChar("doffnd", 6);
+  settings.showFeelsLike = prefs_.getBool("tmpfl", false);
   Serial.println("[NVS] load ssid='" + settings.wifiSsid + "' tz='" + settings.timezone + "' loc='" + settings.location +
                  "' pass_len=" + String(settings.wifiPassword.length()));
   return settings;
@@ -113,6 +114,7 @@ bool SettingsStore::save(const AppSettings &settings)
   ok &= prefs_.putBool("doffon", settings.displayOffEnabled) == 1;
   ok &= prefs_.putUChar("doffst", settings.displayOffStartHour) == 1;
   ok &= prefs_.putUChar("doffnd", settings.displayOffEndHour) == 1;
+  ok &= prefs_.putBool("tmpfl", settings.showFeelsLike) == 1;
 
   prefs_.end();
   ready_ = prefs_.begin(AppConfig::NVS_NAMESPACE, false);
@@ -131,4 +133,56 @@ bool SettingsStore::save(const AppSettings &settings)
                  ", ssid='" + ssid2 + "' pass_len=" + String(pass2.length()) +
                  " tz='" + tz2 + "' loc='" + loc2 + "'");
   return ok && verified;
+}
+
+AppDefaults SettingsStore::loadDefaults()
+{
+  AppDefaults d;
+  d.timezone = AppConfig::DEFAULT_TIMEZONE;
+  d.location = AppConfig::DEFAULT_LOCATION;
+  d.mainText = AppConfig::DEFAULT_TEXT;
+  d.phrases = AppConfig::DEFAULT_PHRASES;
+  d.rotateIntervalSec = AppConfig::DEFAULT_ROTATE_INTERVAL_SEC;
+  d.openRouterModel = AppConfig::DEFAULT_OPENROUTER_MODEL;
+  d.openRouterPrompt = "Придумай одну короткую фразу для VFD дисплея на русском языке. Не длиннее 80 символов. Без кавычек, без пояснений, только итоговая фраза.";
+  Preferences defPrefs;
+  if (!defPrefs.begin("vfddef", true))
+    return d;
+  d.timezone = defPrefs.getString("tz", d.timezone.c_str());
+  d.location = defPrefs.getString("loc", d.location.c_str());
+  d.mainText = defPrefs.getString("text", d.mainText.c_str());
+  d.phrases = defPrefs.getString("phrases", d.phrases.c_str());
+  const uint32_t rot = defPrefs.getUInt("rotsec", d.rotateIntervalSec);
+  d.rotateIntervalSec = rot ? rot : AppConfig::DEFAULT_ROTATE_INTERVAL_SEC;
+  d.openRouterModel = defPrefs.getString("ormodel", d.openRouterModel.c_str());
+  d.openRouterPrompt = defPrefs.getString("orprompt", d.openRouterPrompt.c_str());
+  defPrefs.end();
+  return d;
+}
+
+bool SettingsStore::saveDefaults(const AppDefaults &d)
+{
+  Preferences defPrefs;
+  if (!defPrefs.begin("vfddef", false))
+    return false;
+  bool ok = true;
+  ok &= defPrefs.putString("tz", d.timezone) >= 0;
+  ok &= defPrefs.putString("loc", d.location) >= 0;
+  ok &= defPrefs.putString("text", d.mainText) >= 0;
+  ok &= defPrefs.putString("phrases", d.phrases) >= 0;
+  ok &= defPrefs.putUInt("rotsec", d.rotateIntervalSec) == 4;
+  ok &= defPrefs.putString("ormodel", d.openRouterModel) >= 0;
+  ok &= defPrefs.putString("orprompt", d.openRouterPrompt) >= 0;
+  defPrefs.end();
+  return ok;
+}
+
+bool SettingsStore::clearDefaults()
+{
+  Preferences defPrefs;
+  if (!defPrefs.begin("vfddef", false))
+    return false;
+  defPrefs.clear();
+  defPrefs.end();
+  return true;
 }

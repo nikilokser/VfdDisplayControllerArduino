@@ -41,6 +41,7 @@ private:
       void handleReboot();
       void handleTestOpenRouter();
       void handleGenPhrase();
+      void handleDefaults();
       static String esc(const String &value);
       static String jsonEsc(const String &value);
       String htmlPage() const;

@@ -39,7 +39,8 @@ unsigned long wifiStableSinceMs = 0;
 
 String formatBottomLeft() {
   if (!weatherCache.valid) return "--.-C";
-  return String(weatherCache.temperatureC, 1) + "C";
+  const float temp = settings.showFeelsLike ? weatherCache.feelsLike : weatherCache.temperatureC;
+  return String(temp, 1) + "C";
 }
 
 void updateBottomRow() {

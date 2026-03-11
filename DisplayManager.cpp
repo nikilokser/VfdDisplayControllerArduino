@@ -107,6 +107,11 @@ void DisplayManager::setBlank(bool blank)
   }
 }
 
+String DisplayManager::getTopText() const
+{
+  return statusMessage_.length() ? statusMessage_ : mainText_;
+}
+
 String DisplayManager::fitCp866(const String &textCp866, size_t width, bool padRight) const
 {
   String value = textCp866;

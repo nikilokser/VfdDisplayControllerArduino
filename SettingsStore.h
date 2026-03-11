@@ -36,6 +36,19 @@ struct AppSettings
   bool llmCtxHumidity = false;  // влажность
   bool llmCtxWind = false;      // скорость ветра
   bool llmCtxFeelsLike = false; // ощущаемая температура
+  // Дисплей
+  bool showFeelsLike = false; // показывать ощущаемую t° вместо реальной
+};
+
+struct AppDefaults
+{
+  String timezone;
+  String location;
+  String mainText;
+  String phrases;
+  uint32_t rotateIntervalSec = 0;
+  String openRouterModel;
+  String openRouterPrompt;
 };
 
 class SettingsStore
@@ -45,6 +58,9 @@ public:
   AppSettings load();
   bool save(const AppSettings &settings);
   bool reload(AppSettings &settings);
+  AppDefaults loadDefaults();
+  bool saveDefaults(const AppDefaults &d);
+  bool clearDefaults();
   bool isReady() const { return ready_; }
 
 private:

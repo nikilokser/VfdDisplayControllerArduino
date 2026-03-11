@@ -93,6 +93,8 @@ void WebUi::begin()
              { handleTestOpenRouter(); });
   server_.on("/gen_phrase", HTTP_POST, [this]()
              { handleGenPhrase(); });
+  server_.on("/defaults", [this]()
+             { handleDefaults(); });
   server_.on("/stats", HTTP_GET, [this]()
              { handleStats(); });
   server_.on("/ota", HTTP_GET, [this]()
@@ -150,6 +152,7 @@ void WebUi::handleSave()
   settings_.llmCtxHumidity = server_.hasArg("llm_ctx_hmd");
   settings_.llmCtxWind = server_.hasArg("llm_ctx_wnd");
   settings_.llmCtxFeelsLike = server_.hasArg("llm_ctx_flt");
+  settings_.showFeelsLike = server_.hasArg("show_feels_like");
 
   settings_.nightModeEnabled = server_.hasArg("night_mode");
   const int nightStart = server_.arg("night_start").toInt();
@@ -218,7 +221,11 @@ void WebUi::handleStatus()
   json += "\"status\":\"" + jsonEsc(statusMessage_) + "\",";
   json += "\"city\":\"" + jsonEsc(settings_.location) + "\",";
   json += "\"timezone\":\"" + jsonEsc(settings_.timezone) + "\",";
-  json += "\"ap_mode\":" + String(wifi_.isApMode() ? "true" : "false");
+  json += "\"ap_mode\":" + String(wifi_.isApMode() ? "true" : "false") + ",";
+  json += "\"display_top\":\"" + jsonEsc(display_.getTopText()) + "\",";
+  json += "\"display_bottom_left\":\"" + jsonEsc(display_.getBottomLeft()) + "\",";
+  json += "\"display_bottom_right\":\"" + jsonEsc(display_.getBottomRight()) + "\",";
+  json += "\"feels_like\":" + String(weatherCache_.feelsLike, 1);
   json += "}";
   server_.send(200, "application/json; charset=utf-8", json);
 }
@@ -330,6 +337,60 @@ void WebUi::handleGenPhrase()
   server_.send(200, "text/plain; charset=utf-8", "Запрос на генерацию отправлен.\nФраза появится на экране через несколько секунд.");
 }
 
+void WebUi::handleDefaults()
+{
+  if (server_.method() == HTTP_POST)
+  {
+    if (server_.hasArg("reset_factory"))
+    {
+      store_.clearDefaults();
+    }
+    else
+    {
+      AppDefaults d = store_.loadDefaults();
+      if (server_.hasArg("def_tz"))
+        d.timezone = server_.arg("def_tz");
+      if (server_.hasArg("def_loc"))
+        d.location = server_.arg("def_loc");
+      if (server_.hasArg("def_text"))
+        d.mainText = server_.arg("def_text");
+      if (server_.hasArg("def_phrases"))
+        d.phrases = server_.arg("def_phrases");
+      if (server_.hasArg("def_ormodel"))
+        d.openRouterModel = server_.arg("def_ormodel");
+      if (server_.hasArg("def_orprompt"))
+        d.openRouterPrompt = server_.arg("def_orprompt");
+      const int rot = server_.arg("def_rotsec").toInt();
+      if (rot >= 5)
+        d.rotateIntervalSec = (uint32_t)rot;
+      store_.saveDefaults(d);
+    }
+    server_.sendHeader("Location", "/defaults");
+    server_.send(303);
+    return;
+  }
+  // GET — render form
+  const AppDefaults d = store_.loadDefaults();
+  String page;
+  page.reserve(5120);
+  page += R"rawliteral(<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Умолчания — VFD</title><style>:root{color-scheme:dark}*{box-sizing:border-box}body{margin:0;font-family:Inter,Arial,sans-serif;background:#020617;color:#e2e8f0;padding:16px}.card{max-width:720px;margin:0 auto;background:#0f172a;border-radius:20px;padding:20px;border:1px solid #334155}h1{margin:0 0 8px}p.muted{color:#94a3b8;margin:0 0 16px;font-size:14px}form{display:grid;gap:14px}label{display:grid;gap:6px;font-size:14px;color:#cbd5e1}input,textarea{width:100%;padding:12px 14px;border-radius:12px;border:1px solid #334155;background:#0b1220;color:#fff;outline:none;font-size:15px}textarea{min-height:100px;resize:vertical}.actions{display:grid;gap:10px;margin-top:4px}button{width:100%;padding:13px;border:none;border-radius:12px;font-weight:700;cursor:pointer;font-size:15px}.primary{background:linear-gradient(135deg,#22c55e,#16a34a);color:#04130a}.warn{background:#7f1d1d;color:#fecaca}a{color:#93c5fd;font-size:14px}small{color:#94a3b8;font-size:12px}</style></head><body><div class="card"><h1>Настройки по умолчанию</h1><p class="muted">Значения, которые используются при первом запуске или если поля не заполнены. Хранятся отдельно и не перезаписываются при обычном сохранении.</p><form method="POST" action="/defaults"><label>Часовой пояс<input name="def_tz" value=")rawliteral";
+  page += esc(d.timezone);
+  page += R"rawliteral("><small>Например: +7, +3, -5:30</small></label><label>Город<input name="def_loc" value=")rawliteral";
+  page += esc(d.location);
+  page += R"rawliteral("><small>Например: Tomsk, Moscow, Berlin</small></label><label>Текст по умолчанию<input name="def_text" maxlength="160" value=")rawliteral";
+  page += esc(d.mainText);
+  page += R"rawliteral("><small>Что показывать на дисплее если ничего не задано</small></label><label>Интервал ротации, сек<input type="number" min="5" max="86400" name="def_rotsec" value=")rawliteral";
+  page += String(d.rotateIntervalSec);
+  page += R"rawliteral("></label><label>Модель LLM<input name="def_ormodel" value=")rawliteral";
+  page += esc(d.openRouterModel);
+  page += R"rawliteral("><small>Например: meta-llama/llama-3.2-3b-instruct:free</small></label><label>Промпт LLM<textarea name="def_orprompt">)rawliteral";
+  page += esc(d.openRouterPrompt);
+  page += R"rawliteral(</textarea><small>Инструкция для языковой модели по умолчанию</small></label><label>Словарь фраз<textarea name="def_phrases">)rawliteral";
+  page += esc(d.phrases);
+  page += R"rawliteral(</textarea><small>Одна фраза на строку. Используется если LLM недоступна</small></label><div class="actions"><button type="submit" class="primary">Сохранить умолчания</button><button type="submit" name="reset_factory" value="1" class="warn">&#x21BA; Сбросить к заводским</button></div></form><p style="margin-top:16px"><a href="/">&#8592; Назад к настройкам</a></p></div></body></html>)rawliteral";
+  server_.send(200, "text/html; charset=utf-8", page);
+}
+
 void WebUi::handleOtaPage()
 {
   String page = R"rawliteral(
@@ -395,6 +456,7 @@ String WebUi::htmlPage() const
   const String checkedLlmHmd = settings_.llmCtxHumidity ? "checked" : "";
   const String checkedLlmWnd = settings_.llmCtxWind ? "checked" : "";
   const String checkedLlmFlt = settings_.llmCtxFeelsLike ? "checked" : "";
+  const String checkedFlt = settings_.showFeelsLike ? "checked" : "";
   const String savedPasswordInfo = settings_.wifiPassword.isEmpty() ? "не сохранён" : ("сохранён, длина " + String(settings_.wifiPassword.length()));
   const String modeBanner = wifi_.isApMode()
                                 ? String("<div class='banner warn'>Режим настройки: подключитесь к Wi‑Fi <b>") +
@@ -434,7 +496,7 @@ small{color:#94a3b8;line-height:1.4}.stack{display:grid;gap:8px}
 <div class="vfd" style="margin-top:14px"><div class="line" id="previewTop"></div><div class="line" id="previewBottom">t:--.-C          --:--</div></div>
 <p class="muted" style="margin-top:12px">Текущая фраза: <span class="mono" id="currentText"></span></p>
 <p class="muted" id="statusText"></p></div>
-<div class="card panel"><h2>Действия</h2><div class="actions"><button type="button" class="secondary" onclick="location.href='/ota'">OTA</button><button type="button" onclick="scanWifi()">Сканировать Wi‑Fi</button><button type="button" class="warn" onclick="doReboot()">Перезагрузить</button></div><p class="muted" style="margin-top:12px">SSID и пароль требуют перезагрузку. Остальные настройки применяются сразу.</p></div>
+<div class="card panel"><h2>Действия</h2><div class="actions"><button type="button" class="secondary" onclick="location.href='/ota'">OTA</button><button type="button" class="secondary" onclick="location.href='/defaults'">Умолчания</button><button type="button" onclick="scanWifi()">Сканировать Wi‑Fi</button><button type="button" class="warn" onclick="doReboot()">Перезагрузить</button></div><p class="muted" style="margin-top:12px">SSID и пароль требуют перезагрузку. Остальные настройки применяются сразу.</p></div>
 </div>
 <div class="card panel" style="margin-top:12px"><h2>Статистика <button type="button" class="secondary" style="width:auto;padding:6px 14px;font-size:13px;margin-left:8px" onclick="refreshStats()">&#x21BB;</button></h2><div id="statsBody"><small>Загрузка...</small></div></div>
 <div class="card panel" style="margin-top:12px"><h2>Настройки</h2>
@@ -480,6 +542,9 @@ small{color:#94a3b8;line-height:1.4}.stack{display:grid;gap:8px}
 <label>Weather API key (необязательно)<input name="weather_api_key" type="password" value=")rawliteral";
   html += esc(settings_.weatherApiKey) + "\"";
   html += R"rawliteral(><small>Формат: строка API ключа. Сейчас можно оставить пустым.</small></label>
+<label class="full stack"><span class="checkrow"><input type="checkbox" name="show_feels_like" )rawliteral";
+  html += checkedFlt;
+  html += R"rawliteral(><span>Показывать ощущаемую температуру на нижней строке дисплея</span></span><small>Если включено — вместо реальной температуры отображается «ощущается как» (feels like).</small></label>
 <label>Основной текст (ручной режим)<input name="main_text" maxlength="160" placeholder="Добро пожаловать" value=")rawliteral";
   html += esc(settings_.mainText) + "\"";
   html += R"rawliteral(><small>Формат: любая фраза до 160 символов. Длинный текст будет прокручиваться.</small><small>Текущее значение: )rawliteral";
@@ -558,7 +623,7 @@ small{color:#94a3b8;line-height:1.4}.stack{display:grid;gap:8px}
 <div class="actions" style="margin-top:14px"><button type="submit">Сохранить</button><button type="button" class="warn" onclick="doReboot()">Перезагрузить</button><button type="button" class="secondary" onclick="location.href='/ota'">OTA</button></div>
 </form></div></div>
 <script>
-async function refreshStatus(){try{const r=await fetch('/status');const s=await r.json();document.getElementById('wifiState').textContent=s.wifi||'';document.getElementById('timeState').textContent=s.time||'--:--';document.getElementById('cityState').textContent=s.city||'';document.getElementById('tzState').textContent=s.timezone||'';document.getElementById('currentText').textContent=s.current_text||'';document.getElementById('statusText').textContent=s.status||'';document.getElementById('previewTop').textContent=(s.current_text||'').padEnd(20,' ').slice(0,20);const t=s.weather_ok?('t:'+Number(s.temperature).toFixed(1)+'C'):'t:--.-C';document.getElementById('previewBottom').textContent=(t.padEnd(15,' ')+(s.time||'--:--')).slice(0,20)}catch(e){}}
+async function refreshStatus(){try{const r=await fetch('/status');const s=await r.json();document.getElementById('wifiState').textContent=s.wifi||'';document.getElementById('timeState').textContent=s.time||'--:--';document.getElementById('cityState').textContent=s.city||'';document.getElementById('tzState').textContent=s.timezone||'';document.getElementById('currentText').textContent=s.current_text||'';document.getElementById('statusText').textContent=s.status||'';const dTop=s.display_top!==undefined?s.display_top:(s.current_text||'');document.getElementById('previewTop').textContent=dTop.padEnd(20,' ').slice(0,20);const bl=s.display_bottom_left||'--.-C';const br=s.display_bottom_right||(s.time||'--:--');const pad=Math.max(0,20-br.length);document.getElementById('previewBottom').textContent=(bl.padEnd(pad,' ').slice(0,pad)+br).slice(0,20)}catch(e){}}
 async function scanWifi(){const box=document.getElementById('wifiList');box.innerHTML='<small>Сканирование...</small>';try{const r=await fetch('/scan_wifi');const data=await r.json();if(!data.networks||!data.networks.length){box.innerHTML='<small>Сети не найдены</small>';return;}box.innerHTML='';data.networks.sort((a,b)=>b.rssi-a.rssi);for(const n of data.networks){const el=document.createElement('div');el.className='net';el.textContent=`${n.ssid} (${n.rssi} dBm${n.open?', open':''})`;el.onclick=()=>{document.getElementById('ssid').value=n.ssid;window.scrollTo({top:0,behavior:'smooth'});};box.appendChild(el)}}catch(e){box.innerHTML='<small>Не удалось выполнить сканирование</small>'}}
 async function doReboot(){if(!confirm('Перезагрузить устройство сейчас?')) return; try{await fetch('/reboot',{method:'POST'});}catch(e){} setTimeout(()=>location.reload(),4000)}
 async function testOpenRouter(){const btn=document.getElementById('btnTestOr');const res=document.getElementById('orTestResult');btn.disabled=true;btn.textContent='Запрос...';res.textContent='';try{const r=await fetch('/test_or');const text=await r.text();res.textContent=text;res.style.color=r.ok?'#4ade80':'#f87171';}catch(e){res.textContent='Ошибка сети';res.style.color='#f87171';}btn.disabled=false;btn.textContent='Проверить OpenRouter';}
