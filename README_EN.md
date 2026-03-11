@@ -1,5 +1,7 @@
 # VFD Display Controller — ESP32-C3
 
+🇷🇺 [Русская версия](README.md)
+
 An ESP32-C3 controller for a Futaba vacuum-fluorescent display with a built-in web interface, OpenWeatherMap weather integration, NTP time sync, and AI-powered phrase generation via OpenRouter LLM.
 
 ---
@@ -164,6 +166,9 @@ A dedicated page to configure persistent fallback values used when no settings a
 - `WebServer` (included in ESP32 Arduino Core)
 - `Preferences` (included in ESP32 Arduino Core)
 - `Update` (included in ESP32 Arduino Core)
+
+> **Repository structure:** the sketch source files are in the `VfdDisplayControllerArduino/` subfolder.
+> Open in Arduino IDE via: `File → Open → …/VfdDisplayControllerArduino/VfdDisplayControllerArduino/VfdDisplayControllerArduino.ino`
 
 ### 2. First Boot
 1. Flash the firmware to the ESP32-C3

@@ -1,5 +1,7 @@
 # VFD Display Controller — ESP32-C3
 
+🇬🇧 [English version](README_EN.md)
+
 Контроллер вакуумно-люминесцентного дисплея на базе ESP32-C3 с веб-интерфейсом, интеграцией погоды, NTP-временем и генерацией фраз через LLM.
 
 ---
@@ -166,6 +168,9 @@
 - `WebServer` (входит в ESP32 Arduino Core)
 - `Preferences` (входит в ESP32 Arduino Core)
 - `Update` (входит в ESP32 Arduino Core)
+
+> **Структура репозитория:** исходный код скетча находится в подпапке `VfdDisplayControllerArduino/`.
+> Открывать в Arduino IDE нужно именно её: `File → Open → …/VfdDisplayControllerArduino/VfdDisplayControllerArduino/VfdDisplayControllerArduino.ino`
 
 ### 2. Первый запуск
 1. Залить прошивку на ESP32-C3
