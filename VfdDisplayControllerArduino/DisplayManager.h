@@ -37,4 +37,5 @@ private:
   size_t scrollOffset_ = 0;
   bool started_ = false;
   bool blanked_ = false; // экран полностью пустой
+  FutabaVfdM202MD10C::Dimming dimming_ = FutabaVfdM202MD10C::Dimming::Maximum;
 };

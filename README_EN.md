@@ -45,6 +45,7 @@ All settings are configured through a browser. The device IP address is shown on
 | **LLM Context** | Which data to pass to the model (9 checkboxes) |
 | **Night Mode** | Dim brightness during specific hours |
 | **Display Off Schedule** | Blank the screen during specific hours |
+| **WiFi Auto-Reconnect** | Retry on connection loss + periodic STA retry from AP mode |
 | **Defaults** | Override factory defaults for text, timezone, prompts |
 
 #### HTTP Endpoints
@@ -116,10 +117,15 @@ Context: location=Tomsk, time=14:35, temp= 4.1°C, weather=broken clouds, humidi
 - Phrase rotation is automatically paused
 
 ### ⏹️ Display Off Schedule
-- Completely blanks the screen (fills both rows with spaces)
+- Screen is cleared with 20 spaces per row and switched to minimum brightness
 - Configurable start and end hours
 - Supports midnight crossover
-- Phrase rotation is paused
+- Phrase rotation is paused; all other processes (weather, time) keep running
+
+### 📡 WiFi Auto-Reconnect
+- On connection loss the device immediately attempts to reconnect (up to 3 retries) before falling back to AP mode
+- Display shows "Reconnecting..." during attempts
+- While in AP mode the device silently retries connecting to your network every 60 seconds
 
 ### 🔄 Display Text Modes
 

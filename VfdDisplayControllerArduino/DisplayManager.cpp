@@ -76,10 +76,9 @@ void DisplayManager::setNightMode(bool isNight)
 {
   if (!started_)
     return;
-  const FutabaVfdM202MD10C::Dimming level = isNight
-                                                ? FutabaVfdM202MD10C::Dimming::Minimum
-                                                : FutabaVfdM202MD10C::Dimming::Maximum;
-  display_.setDimming(level);
+  dimming_ = isNight ? FutabaVfdM202MD10C::Dimming::Minimum : FutabaVfdM202MD10C::Dimming::Maximum;
+  if (!blanked_)
+    display_.setDimming(dimming_);
   if (AppConfig::SERIAL_LOG_ENABLED)
     Serial.println(String("[VFD] dimming=") + (isNight ? "Minimum (night)" : "Maximum (day)"));
 }
@@ -93,16 +92,20 @@ void DisplayManager::setBlank(bool blank)
     Serial.println(String("[VFD] blank=") + (blank ? "ON" : "OFF"));
   if (blank)
   {
-    // Заполняем обе строки пробелами
-    const String empty(" ", AppConfig::DISPLAY_COLS);
+    // Гасим экран: сначала заполняем обе строки пробелами, затем снижаем яркость
+    String empty;
+    empty.reserve(AppConfig::DISPLAY_COLS);
+    for (size_t i = 0; i < AppConfig::DISPLAY_COLS; ++i) empty += ' ';
     display_.cursorSetPos(0, 0);
     display_.print(empty.c_str());
     display_.cursorSetPos(0, 1);
     display_.print(empty.c_str());
+    display_.setDimming(FutabaVfdM202MD10C::Dimming::Minimum);
   }
   else
   {
-    // Восстанавливаем текущее содержимое
+    // Восстанавливаем яркость (учитываем ночной режим) и перерисовываем контент
+    display_.setDimming(dimming_);
     render();
   }
 }

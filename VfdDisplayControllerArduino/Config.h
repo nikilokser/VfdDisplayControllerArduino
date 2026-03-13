@@ -15,6 +15,8 @@ namespace AppConfig
     constexpr bool SERIAL_RENDER_PREVIEW = false;
 
     constexpr unsigned long WIFI_CONNECT_TIMEOUT_MS = 8000;
+    constexpr int WIFI_MAX_RECONNECT_ATTEMPTS = 3;           // попыток переподключения перед падением в AP
+    constexpr unsigned long WIFI_AP_RETRY_INTERVAL_MS = 60000UL; // периодическая попытка STA из AP режима
     constexpr unsigned long WEATHER_UPDATE_INTERVAL_MS = 10UL * 60UL * 1000UL;
     constexpr unsigned long CLOCK_REFRESH_INTERVAL_MS = 1000;
     constexpr unsigned long DISPLAY_SCROLL_INTERVAL_MS = 300;

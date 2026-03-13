@@ -21,6 +21,7 @@ void WifiManagerEx::startAp(const char* reason) {
   WiFi.softAP(AppConfig::AP_SSID, AppConfig::AP_PASSWORD);
   mode_ = Mode::ApOnly;
   lastWifiStatus_ = WL_IDLE_STATUS;
+  lastReconnectMs_ = millis(); // таймер периодической попытки STA
   logState(String("[WiFi] AP mode: ") + reason + " IP=" + WiFi.softAPIP().toString());
 }
 
@@ -47,6 +48,10 @@ void WifiManagerEx::begin(const AppSettings& settings) {
   WiFi.setAutoReconnect(false);
   justConnected_ = false;
   justDisconnected_ = false;
+  justFalledToAp_ = false;
+  reconnecting_ = false;
+  reconnectAttempts_ = 0;
+  lastReconnectMs_ = 0;
   lastLog_ = "";
   startSta();
 }
@@ -59,6 +64,7 @@ void WifiManagerEx::reconfigure(const AppSettings& settings) {
 void WifiManagerEx::loop() {
   justConnected_ = false;
   justDisconnected_ = false;
+  justFalledToAp_ = false;
 
   if (mode_ == Mode::StaConnecting) {
     const wl_status_t st = WiFi.status();
@@ -70,12 +76,25 @@ void WifiManagerEx::loop() {
     if (st == WL_CONNECTED) {
       mode_ = Mode::StaConnected;
       justConnected_ = true;
+      reconnecting_ = false;
+      reconnectAttempts_ = 0;
       logState("[WiFi] connected, IP=" + WiFi.localIP().toString());
       return;
     }
 
     if (millis() - connectStartMs_ >= AppConfig::WIFI_CONNECT_TIMEOUT_MS) {
-      startAp("connect-timeout");
+      if (reconnecting_ && reconnectAttempts_ < AppConfig::WIFI_MAX_RECONNECT_ATTEMPTS) {
+        // ещё есть попытки — повторяем
+        ++reconnectAttempts_;
+        logState(String("[WiFi] retry ") + reconnectAttempts_ + "/" + AppConfig::WIFI_MAX_RECONNECT_ATTEMPTS);
+        startSta();
+      } else {
+        // попытки исчерпаны — уходим в AP
+        const bool wasReconnecting = reconnecting_;
+        reconnecting_ = false;
+        startAp("connect-timeout");
+        if (wasReconnecting) justFalledToAp_ = true;
+      }
       return;
     }
     return;
@@ -85,7 +104,21 @@ void WifiManagerEx::loop() {
     const wl_status_t st = WiFi.status();
     if (st != WL_CONNECTED) {
       justDisconnected_ = true;
-      startAp("station-lost");
+      reconnecting_ = true;
+      reconnectAttempts_ = 0;
+      logState("[WiFi] connection lost, reconnecting...");
+      startSta(); // первая попытка немедленно
+    }
+    return;
+  }
+
+  if (mode_ == Mode::ApOnly && !settings_.wifiSsid.isEmpty()) {
+    // Периодическая тихая попытка вернуться в STA
+    if (millis() - lastReconnectMs_ >= AppConfig::WIFI_AP_RETRY_INTERVAL_MS) {
+      logState("[WiFi] AP periodic retry STA...");
+      reconnecting_ = false; // тихая попытка — не показываем на дисплее "Переподключение"
+      reconnectAttempts_ = 0;
+      startSta();
     }
   }
 }
@@ -98,6 +131,10 @@ bool WifiManagerEx::isApMode() const {
   return mode_ == Mode::ApOnly;
 }
 
+bool WifiManagerEx::isReconnecting() const {
+  return reconnecting_;
+}
+
 bool WifiManagerEx::justConnected() {
   const bool v = justConnected_;
   justConnected_ = false;
@@ -108,6 +145,18 @@ bool WifiManagerEx::justDisconnected() {
   const bool v = justDisconnected_;
   justDisconnected_ = false;
   return v;
+}
+
+bool WifiManagerEx::justFalledToAp() {
+  const bool v = justFalledToAp_;
+  justFalledToAp_ = false;
+  return v;
+}
+
+void WifiManagerEx::reconnect() {
+  reconnectAttempts_ = 0;
+  reconnecting_ = true;
+  startSta();
 }
 
 String WifiManagerEx::ipString() const {

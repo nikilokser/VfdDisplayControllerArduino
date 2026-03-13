@@ -200,14 +200,27 @@ void loop() {
   if (wifiManager.justDisconnected()) {
     wifiStableSinceMs = 0;
     weatherCache.valid = false;
-    statusMessage = "AP MODE " + wifiManager.apIpString();
+    if (wifiManager.isReconnecting()) {
+      statusMessage = "Переподключение...";
+    } else {
+      statusMessage = "AP MODE " + wifiManager.apIpString();
+    }
     display.setStatusMessage(statusMessage);
     updateBottomRow();
-    Serial.println("[NET] disconnected, AP only");
+    Serial.println("[NET] connection lost");
+  }
+
+  if (wifiManager.justFalledToAp()) {
+    statusMessage = "AP MODE " + wifiManager.apIpString();
+    display.setStatusMessage(statusMessage);
+    Serial.println("[NET] all reconnect attempts failed, AP only");
   }
 
   if (shouldReconnectWifi) {
     shouldReconnectWifi = false;
+    wifiManager.reconnect();
+    statusMessage = "Переподключение...";
+    display.setStatusMessage(statusMessage);
   }
 
   if (shouldRefreshWeather) {
