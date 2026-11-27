@@ -15,6 +15,7 @@ struct AppSettings
   bool autoMode = false;
   uint32_t rotateIntervalSec = 20;
   bool openRouterEnabled = false;
+  String llmUrl; // базовый URL OpenAI-совместимого API, напр. https://ai.sverk.tech/v1
   String openRouterApiKey;
   String openRouterPrompt;
   String openRouterModel;

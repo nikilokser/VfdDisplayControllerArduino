@@ -139,6 +139,7 @@ void WebUi::handleSave()
   settings_.rotateIntervalSec = server_.arg("rotate_interval_sec").toInt();
   settings_.autoMode = server_.hasArg("auto_mode");
   settings_.openRouterEnabled = server_.hasArg("openrouter_enabled");
+  settings_.llmUrl = server_.arg("llm_url");
   settings_.openRouterApiKey = server_.arg("openrouter_api_key");
   settings_.openRouterPrompt = server_.arg("openrouter_prompt");
   settings_.openRouterModel = server_.arg("openrouter_model");
@@ -298,22 +299,26 @@ void WebUi::handleTestOpenRouter()
 {
   if (!settings_.openRouterEnabled)
   {
-    server_.send(400, "text/plain; charset=utf-8", "OpenRouter выключен в настройках");
+    server_.send(400, "text/plain; charset=utf-8", "LLM выключен в настройках");
     return;
   }
 
   if (settings_.openRouterApiKey.isEmpty())
   {
-    server_.send(400, "text/plain; charset=utf-8", "API ключ OpenRouter не задан");
+    server_.send(400, "text/plain; charset=utf-8", "API ключ LLM не задан");
     return;
   }
 
   OpenRouterService orService;
   LlmResult res = orService.generatePhrase(settings_, settings_.location, timeService_.getTimeString(), weatherCache_);
 
-  if (res.ok)
+  if (res.ok && !res.phrases.empty())
   {
-    server_.send(200, "text/plain; charset=utf-8", "Успех! Сгенерированная фраза:\n" + res.phrase + "\n\n--- Сырой JSON ответ ---\n" + res.rawResponse);
+    String out = "Успех! Получено фраз: " + String(res.phrases.size()) + "\n";
+    for (size_t i = 0; i < res.phrases.size(); ++i)
+      out += String(i + 1) + ". " + res.phrases[i] + "\n";
+    out += "\n--- Сырой JSON ответ ---\n" + res.rawResponse;
+    server_.send(200, "text/plain; charset=utf-8", out);
   }
   else
   {
@@ -325,12 +330,12 @@ void WebUi::handleGenPhrase()
 {
   if (!settings_.openRouterEnabled)
   {
-    server_.send(400, "text/plain; charset=utf-8", "OpenRouter выключен в настройках");
+    server_.send(400, "text/plain; charset=utf-8", "LLM выключен в настройках");
     return;
   }
   if (settings_.openRouterApiKey.isEmpty())
   {
-    server_.send(400, "text/plain; charset=utf-8", "API ключ OpenRouter не задан");
+    server_.send(400, "text/plain; charset=utf-8", "API ключ LLM не задан");
     return;
   }
   shouldForcePhrase_ = true;
@@ -579,11 +584,18 @@ small{color:#94a3b8;line-height:1.4}.stack{display:grid;gap:8px}
   html += R"rawliteral("><small>Например: 6 — дисплей включается в 6:00.</small></label>
 <label class="full stack"><span class="checkrow"><input type="checkbox" name="openrouter_enabled" )rawliteral";
   html += checkedOr;
-  html += R"rawliteral(><span>Пытаться получать фразы через OpenRouter</span></span><small>Формат: флажок. Нужны API key, модель и промпт.</small></label>
-<label>OpenRouter API key<input name="openrouter_api_key" type="password" value=")rawliteral";
+  html += R"rawliteral(><span>Получать фразы через LLM (AI API)</span></span><small>Формат: флажок. Нужны URL, API key, модель и промпт. Одна пачка фраз запрашивается раз в очередь — экономит запросы.</small></label>
+<label>URL LLM API<input name="llm_url" placeholder="https://ai.sverk.tech/v1" value=")rawliteral";
+  html += esc(settings_.llmUrl) + "\"";
+  html += R"rawliteral(><small>Формат: базовый URL OpenAI-совместимого API. Если пусто — используется )rawliteral";
+  html += esc(String(AppConfig::DEFAULT_LLM_URL));
+  html += R"rawliteral(</small><small>Текущее значение: )rawliteral";
+  html += esc(settings_.llmUrl.isEmpty() ? String("по умолчанию") : settings_.llmUrl);
+  html += R"rawliteral(</small></label>
+<label>API-ключ LLM<input name="openrouter_api_key" type="password" value=")rawliteral";
   html += esc(settings_.openRouterApiKey) + "\"";
-  html += R"rawliteral(><small>Формат: строка API ключа OpenRouter.</small></label>
-<label>Модель OpenRouter<input name="openrouter_model" placeholder="openrouter/free" value=")rawliteral";
+  html += R"rawliteral(><small>Формат: строка API ключа (Bearer-токен).</small></label>
+<label>Модель LLM<input name="openrouter_model" placeholder="glm-5.3-flash-local-abl" value=")rawliteral";
   html += esc(settings_.openRouterModel) + "\"";
   html += R"rawliteral(><small>Формат: provider/model, например openrouter/free.</small></label>
 <label class="full"><span>Данные для контекста LLM</span><div class="row" style="margin-top:6px;gap:16px;flex-wrap:wrap">
@@ -618,7 +630,7 @@ small{color:#94a3b8;line-height:1.4}.stack{display:grid;gap:8px}
 <label class="full">Промпт для LLM<textarea name="openrouter_prompt">)rawliteral";
   html += esc(settings_.openRouterPrompt);
   html += R"rawliteral(</textarea><small>Формат: обычный текст инструкции для модели.</small></label>
-<div class="full" style="margin-top:8px"><button type="button" class="secondary" onclick="testOpenRouter()" id="btnTestOr">Проверить OpenRouter</button><button type="button" style="margin-top:8px" onclick="genPhrase()" id="btnGenPhrase">Сгенерировать фразу на экран</button><p class="muted" id="orTestResult" style="margin-top:8px; white-space:pre-wrap; font-size:14px;"></p></div>
+<div class="full" style="margin-top:8px"><button type="button" class="secondary" onclick="testOpenRouter()" id="btnTestOr">Проверить LLM</button><button type="button" style="margin-top:8px" onclick="genPhrase()" id="btnGenPhrase">Сгенерировать фразу на экран</button><p class="muted" id="orTestResult" style="margin-top:8px; white-space:pre-wrap; font-size:14px;"></p></div>
 </div>
 <div class="actions" style="margin-top:14px"><button type="submit">Сохранить</button><button type="button" class="warn" onclick="doReboot()">Перезагрузить</button><button type="button" class="secondary" onclick="location.href='/ota'">OTA</button></div>
 </form></div></div>
@@ -626,7 +638,7 @@ small{color:#94a3b8;line-height:1.4}.stack{display:grid;gap:8px}
 async function refreshStatus(){try{const r=await fetch('/status');const s=await r.json();document.getElementById('wifiState').textContent=s.wifi||'';document.getElementById('timeState').textContent=s.time||'--:--';document.getElementById('cityState').textContent=s.city||'';document.getElementById('tzState').textContent=s.timezone||'';document.getElementById('currentText').textContent=s.current_text||'';document.getElementById('statusText').textContent=s.status||'';const dTop=s.display_top!==undefined?s.display_top:(s.current_text||'');document.getElementById('previewTop').textContent=dTop.padEnd(20,' ').slice(0,20);const bl=s.display_bottom_left||'--.-C';const br=s.display_bottom_right||(s.time||'--:--');const pad=Math.max(0,20-br.length);document.getElementById('previewBottom').textContent=(bl.padEnd(pad,' ').slice(0,pad)+br).slice(0,20)}catch(e){}}
 async function scanWifi(){const box=document.getElementById('wifiList');box.innerHTML='<small>Сканирование...</small>';try{const r=await fetch('/scan_wifi');const data=await r.json();if(!data.networks||!data.networks.length){box.innerHTML='<small>Сети не найдены</small>';return;}box.innerHTML='';data.networks.sort((a,b)=>b.rssi-a.rssi);for(const n of data.networks){const el=document.createElement('div');el.className='net';el.textContent=`${n.ssid} (${n.rssi} dBm${n.open?', open':''})`;el.onclick=()=>{document.getElementById('ssid').value=n.ssid;window.scrollTo({top:0,behavior:'smooth'});};box.appendChild(el)}}catch(e){box.innerHTML='<small>Не удалось выполнить сканирование</small>'}}
 async function doReboot(){if(!confirm('Перезагрузить устройство сейчас?')) return; try{await fetch('/reboot',{method:'POST'});}catch(e){} setTimeout(()=>location.reload(),4000)}
-async function testOpenRouter(){const btn=document.getElementById('btnTestOr');const res=document.getElementById('orTestResult');btn.disabled=true;btn.textContent='Запрос...';res.textContent='';try{const r=await fetch('/test_or');const text=await r.text();res.textContent=text;res.style.color=r.ok?'#4ade80':'#f87171';}catch(e){res.textContent='Ошибка сети';res.style.color='#f87171';}btn.disabled=false;btn.textContent='Проверить OpenRouter';}
+async function testOpenRouter(){const btn=document.getElementById('btnTestOr');const res=document.getElementById('orTestResult');btn.disabled=true;btn.textContent='Запрос...';res.textContent='';try{const r=await fetch('/test_or');const text=await r.text();res.textContent=text;res.style.color=r.ok?'#4ade80':'#f87171';}catch(e){res.textContent='Ошибка сети';res.style.color='#f87171';}btn.disabled=false;btn.textContent='Проверить LLM';}
 async function genPhrase(){const btn=document.getElementById('btnGenPhrase');const res=document.getElementById('orTestResult');btn.disabled=true;btn.textContent='Генерирую...';res.textContent='';try{const r=await fetch('/gen_phrase',{method:'POST'});const text=await r.text();res.textContent=text;res.style.color=r.ok?'#4ade80':'#f87171';}catch(e){res.textContent='Ошибка сети';res.style.color='#f87171';}btn.disabled=false;btn.textContent='Сгенерировать фразу на экран';}
 refreshStatus();setInterval(refreshStatus,3000);
 async function refreshStats(){try{const r=await fetch('/stats');const s=await r.json();const rows=[['Uptime',s.uptime],['\u0421\u0432\u043e\u0431\u043e\u0434\u043d\u0430\u044f \u043f\u0430\u043c\u044f\u0442\u044c',s.free_heap+' \u0431 (min: '+s.min_free_heap+')'],['Wi\u2011Fi RSSI',s.rssi],['NTP',s.ntp_synced?'\u0434\u0430':'\u043d\u0435\u0442'],['LLM \u0443\u0441\u043f\u0435\u0448\u043d\u043e',s.llm_ok],['LLM \u043e\u0448\u0438\u0431\u043e\u043a',s.llm_err],['\u041f\u043e\u0433\u043e\u0434\u0430 \u041e\u041a',s.weather_ok],['\u041f\u043e\u0433\u043e\u0434\u0430 \u043e\u0448\u0438\u0431\u043e\u043a',s.weather_err],['\u0414\u0438\u0441\u043f\u043b\u0435\u0439',s.display_state]];document.getElementById('statsBody').innerHTML='<table style="width:100%;border-collapse:collapse">'+rows.map(r=>'<tr><td style="color:#94a3b8;padding:3px 10px 3px 0;font-size:13px">'+r[0]+'</td><td style="font-size:13px">'+r[1]+'</td></tr>').join('')+'</table>';}catch(e){document.getElementById('statsBody').innerHTML='<small>\u041e\u0448\u0438\u0431\u043a\u0430</small>';}}

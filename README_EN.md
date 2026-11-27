@@ -2,7 +2,7 @@
 
 🇷🇺 [Русская версия](README.md)
 
-An ESP32-C3 controller for a Futaba vacuum-fluorescent display with a built-in web interface, OpenWeatherMap weather integration, NTP time sync, and AI-powered phrase generation via OpenRouter LLM.
+An ESP32-C3 controller for a Futaba vacuum-fluorescent display with a built-in web interface, OpenWeatherMap weather integration, NTP time sync, and AI-powered phrase generation via an OpenAI-compatible LLM API.
 
 ---
 
@@ -41,7 +41,7 @@ All settings are configured through a browser. The device IP address is shown on
 | **Weather** | City name, OpenWeatherMap API key |
 | **Text** | Manual text or a phrase list for rotation |
 | **Rotation** | Phrase interval (seconds), auto mode on/off |
-| **OpenRouter** | API key, model name, prompt |
+| **LLM** | API URL, API key, model name, prompt |
 | **LLM Context** | Which data to pass to the model (9 checkboxes) |
 | **Night Mode** | Dim brightness during specific hours |
 | **Display Off Schedule** | Blank the screen during specific hours |
@@ -56,7 +56,7 @@ All settings are configured through a browser. The device IP address is shown on
 | `/status` | GET | JSON: Wi-Fi, time, weather, current phrase, display state |
 | `/stats` | GET | JSON: uptime, heap, RSSI, LLM/weather counters |
 | `/scan_wifi` | GET | JSON: list of available Wi-Fi networks |
-| `/test_or` | GET | Test OpenRouter connection |
+| `/test_or` | GET | Test LLM phrase-batch generation |
 | `/gen_phrase` | POST | Force-generate a new LLM phrase immediately |
 | `/reboot` | POST | Reboot the device |
 | `/defaults` | GET/POST | Manage persistent default settings |
@@ -83,13 +83,16 @@ All settings are configured through a browser. The device IP address is shown on
 
 You can choose to display **real temperature** or **feels-like temperature** on the bottom row via a checkbox in the web interface.
 
-### 🤖 AI Phrase Generation (OpenRouter LLM)
-- Requires a free API key from [openrouter.ai](https://openrouter.ai)
-- Default model: `meta-llama/llama-3.2-3b-instruct:free` (free tier)
-- Any model available on OpenRouter can be set manually
+### 🤖 AI Phrase Generation (LLM)
+- OpenAI-compatible chat API; the base URL is configurable in the web UI (default `https://ai.sverk.tech/v1`)
+- Default model: `glm-5.3-flash-local-abl` (fast, Russian-native; the firmware sends it `reasoning_effort: low`)
+- Alternative: `qwen3.8-flash-uncensored` — the firmware detects it by name and sends `reasoning_effort: none`
+- One request returns a **batch of ~6 phrases** shown one per rotation; a new request is made only when the batch runs out
+- The last 3 shown phrases are passed to the model with a "do not repeat" instruction
 - Maximum phrase length: 160 characters
-- Cooldown between requests: 30 seconds (prevents spam)
-- "Generate phrase" button in the web UI triggers an immediate request
+- Cooldown between requests: 30 seconds; on failure the retry happens after 5 minutes (not after the full rotation interval)
+- Phrase rotation is paused during night mode and display-off hours, so no LLM requests are sent then
+- "Generate phrase" button in the web UI triggers an immediate new batch
 
 #### Configurable LLM Context
 Each data point is independently toggled by a checkbox:
@@ -131,7 +134,7 @@ Context: location=Tomsk, time=14:35, temp= 4.1°C, weather=broken clouds, humidi
 
 **Manual mode** — shows a fixed text string entered in the "Main text" field.
 
-**Auto mode** — cycles through phrases from the local dictionary (one phrase per line). If OpenRouter is enabled, the LLM generates a phrase instead of using the dictionary. On LLM failure, it falls back to the dictionary automatically.
+**Auto mode** — cycles through phrases from the local dictionary (one phrase per line). If LLM is enabled, it shows phrases from a batch fetched with a single request (one per rotation). On LLM failure, it falls back to the dictionary automatically.
 
 ### 📊 Device Statistics
 `/stats` endpoint (auto-refreshes in the web UI every 5 seconds):
@@ -188,15 +191,16 @@ A dedicated page to configure persistent fallback values used when no settings a
 | Service | Where to get | Cost |
 |---------|--------------|------|
 | **OpenWeatherMap** | [openweathermap.org/api](https://openweathermap.org/api) → Free tier | Free (1000 req/day) |
-| **OpenRouter** | [openrouter.ai/keys](https://openrouter.ai/keys) | Free for `llama-3.2-3b-instruct:free` |
+| **LLM** | an OpenAI-compatible API key (default `ai.sverk.tech`) | depends on the provider |
 
 ### 4. Default Values
 | Setting | Value |
 |---------|-------|
 | UTC offset | `+7` |
 | City | `Tomsk` |
-| Rotation interval | 20 sec |
-| LLM model | `meta-llama/llama-3.2-3b-instruct:free` |
+| Rotation interval | 3600 sec (1 hour) |
+| LLM model | `glm-5.3-flash-local-abl` |
+| LLM API URL | `https://ai.sverk.tech/v1` |
 | Weather update interval | every 10 min |
 | AP SSID | `VFD-Control` |
 | AP password | `12345678` |
@@ -211,7 +215,7 @@ Config.h                         — all compile-time constants
 DisplayManager.h/.cpp            — display control, scrolling, brightness
 WeatherService.h/.cpp            — OpenWeatherMap requests
 TimeService.h/.cpp               — NTP, UTC offset, time/date helpers
-OpenRouterService.h/.cpp         — OpenRouter LLM HTTP requests
+OpenRouterService.h/.cpp         — LLM HTTP requests (OpenAI-compatible API)
 PhraseManager.h/.cpp             — phrase rotation, LLM calls, request counters
 SettingsStore.h/.cpp             — NVS (Preferences) load/save, custom defaults
 WebUi.h/.cpp                     — HTTP server, HTML page, API endpoints
@@ -243,7 +247,7 @@ All settings are stored in flash under the `vfdcfg` namespace. Custom defaults u
 | `tz` | UTC offset |
 | `loc` | City name |
 | `wkey` | Weather API key |
-| `oren` / `orkey` / `ormodel` / `orprompt` | OpenRouter settings |
+| `oren` / `llmurl` / `orkey` / `ormodel` / `orprompt` | LLM settings (enabled, API URL, key, model, prompt) |
 | `lcxloc` / `lcxtm` / `lcxwth` / `lcxwdsc` | LLM context flags: location / time / temp / weather desc |
 | `lcxhmd` / `lcxwnd` / `lcxflt` / `lcxdow` / `lcxssn` | LLM context flags: humidity / wind / feels-like / day / season |
 | `tmpfl` | Show feels-like temperature on display |

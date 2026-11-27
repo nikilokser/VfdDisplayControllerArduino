@@ -58,16 +58,32 @@ String OpenRouterService::jsonEscape(const String &value)
   return out;
 }
 
-String OpenRouterService::httpPost(const String &apiKey, const String &body, int &statusCode, String &errorText)
+// Приводит настройку к полному URL чата:
+// "ai.sverk.tech/v1" -> "https://ai.sverk.tech/v1/chat/completions"
+String OpenRouterService::buildChatUrl(const String &rawUrl)
+{
+  String url = rawUrl;
+  url.trim();
+  if (url.isEmpty())
+    url = AppConfig::DEFAULT_LLM_URL;
+  if (!url.startsWith("http://") && !url.startsWith("https://"))
+    url = String("https://") + url;
+  while (url.endsWith("/"))
+    url.remove(url.length() - 1);
+  if (!url.endsWith("/chat/completions"))
+    url += "/chat/completions";
+  return url;
+}
+
+String OpenRouterService::httpPost(const String &url, const String &apiKey, const String &body, int &statusCode, String &errorText)
 {
   WiFiClientSecure client;
   client.setInsecure();
   HTTPClient http;
 
-  http.setConnectTimeout(AppConfig::OPENROUTER_HTTP_TIMEOUT_MS);
-  http.setTimeout(AppConfig::OPENROUTER_HTTP_TIMEOUT_MS);
+  http.setConnectTimeout(AppConfig::LLM_HTTP_TIMEOUT_MS);
+  http.setTimeout(AppConfig::LLM_HTTP_TIMEOUT_MS);
 
-  String url = String("https://") + AppConfig::OPENROUTER_HOST + "/api/v1/chat/completions";
   if (!http.begin(client, url))
   {
     errorText = "HTTP begin failed";
@@ -79,8 +95,6 @@ String OpenRouterService::httpPost(const String &apiKey, const String &body, int
 
   http.addHeader("Content-Type", "application/json");
   http.addHeader("Authorization", String("Bearer ") + apiKey);
-  http.addHeader("HTTP-Referer", "https://esp32.local");
-  http.addHeader("X-OpenRouter-Title", "ESP32 VFD");
 
   statusCode = http.POST(body);
   String response = http.getString();
@@ -101,7 +115,8 @@ String OpenRouterService::httpPost(const String &apiKey, const String &body, int
 
 LlmResult OpenRouterService::generatePhrase(const AppSettings &settings, const String &location,
                                             const String &timeText, const WeatherData &weather,
-                                            const String &dayOfWeek, const String &season)
+                                            const String &dayOfWeek, const String &season,
+                                            const String &recentPhrases)
 {
   LlmResult result;
   if (AppConfig::SERIAL_LOG_ENABLED)
@@ -130,7 +145,7 @@ LlmResult OpenRouterService::generatePhrase(const AppSettings &settings, const S
   String prompt = settings.openRouterPrompt;
   if (prompt.isEmpty())
   {
-    prompt = "Придумай одну короткую фразу для VFD дисплея на русском языке. Не длиннее 80 символов. Без кавычек, без пояснений, только итоговая фраза.";
+    prompt = AppConfig::DEFAULT_LLM_PROMPT;
   }
 
   String contextParts;
@@ -164,30 +179,45 @@ LlmResult OpenRouterService::generatePhrase(const AppSettings &settings, const S
     contextParts.remove(contextParts.length() - 1);
 
   String userMessage = prompt;
+  if (!recentPhrases.isEmpty())
+  {
+    userMessage += "\nНе повторяй последние показанные фразы: " + recentPhrases + ".";
+  }
   if (!contextParts.isEmpty())
   {
     userMessage += "\nКонтекст:" + contextParts + ".";
   }
 
+  // reasoning_effort подбирается по имени модели: qwen умеет гасить thinking только
+  // значением "none" (иначе сгорают сотни токенов и контент пустой), а glm достаточно
+  // "low" — с "none" он начинает думать прямо в content.
+  String reasoningEffort = "low";
+  String modelLower = model;
+  modelLower.toLowerCase();
+  if (modelLower.indexOf("qwen") >= 0)
+  {
+    reasoningEffort = "none";
+  }
+
   String body = String("{") +
                 "\"model\":\"" + jsonEscape(model) + "\"," +
                 "\"messages\":[" +
-                "{\"role\":\"system\",\"content\":[{\"type\":\"text\",\"text\":\"Ты генерируешь короткие фразы для вакуумно-люминесцентного дисплея. Верни только одну фразу на русском языке без кавычек и без объяснений.\"}]}," +
-                "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"" + jsonEscape(userMessage) + "\"}]}" +
+                "{\"role\":\"system\",\"content\":\"" + jsonEscape(AppConfig::LLM_SYSTEM_PROMPT) + "\"}," +
+                "{\"role\":\"user\",\"content\":\"" + jsonEscape(userMessage) + "\"}" +
                 "]," +
                 "\"temperature\":0.9," +
-                "\"max_tokens\":120," +
-                "\"reasoning\":{\"max_tokens\":2000}" +
+                "\"max_tokens\":600," +
+                "\"reasoning_effort\":\"" + reasoningEffort + "\"" +
                 "}";
 
   if (AppConfig::SERIAL_LOG_ENABLED)
   {
-    Serial.println("[LLM] model=" + model);
+    Serial.println("[LLM] model=" + model + " effort=" + reasoningEffort);
   }
 
   int statusCode = 0;
   String errorText;
-  const String response = httpPost(settings.openRouterApiKey, body, statusCode, errorText);
+  const String response = httpPost(buildChatUrl(settings.llmUrl), settings.openRouterApiKey, body, statusCode, errorText);
   if (response.isEmpty())
   {
     result.error = errorText.isEmpty() ? "empty response" : errorText;
@@ -239,33 +269,55 @@ LlmResult OpenRouterService::generatePhrase(const AppSettings &settings, const S
 
   if (text.isEmpty() || text == "null")
   {
-    // Некоторые модели (особенно reasoning/thinking) могут возвращать content: null,
-    // но при этом текст лежит внутри reasoning.
-    if (doc["choices"][0]["message"].containsKey("reasoning"))
-    {
-      text = doc["choices"][0]["message"]["reasoning"].as<String>();
-    }
-  }
-
-  if (text.isEmpty() || text == "null")
-  {
     result.error = "Content is null. Finish reason: " + doc["choices"][0]["finish_reason"].as<String>() + "\n\nRaw:\n" + response;
     return result;
   }
 
-  text = trimPhrase(text);
-  if (text.isEmpty())
+  // Ответ модели — JSON-массив строк. Модели иногда оборачивают его в markdown
+  // или добавляют текст вокруг, поэтому вырезаем от первой '[' до последней ']'.
+  const int arrStart = text.indexOf('[');
+  const int arrEnd = text.lastIndexOf(']');
+  if (arrStart >= 0 && arrEnd > arrStart)
   {
-    result.error = "empty phrase";
+    const String arrText = text.substring(arrStart, arrEnd + 1);
+    DynamicJsonDocument arrDoc(6144);
+    const DeserializationError arrErr = deserializeJson(arrDoc, arrText);
+    if (arrErr)
+    {
+      result.error = String("json array: ") + arrErr.c_str() + "\nRaw: " + response;
+      if (AppConfig::SERIAL_LOG_ENABLED)
+        Serial.println("[LLM] array parse failed: " + result.error);
+      return result;
+    }
+    for (JsonVariant v : arrDoc.as<JsonArray>())
+    {
+      String phrase = v.as<String>();
+      phrase = trimPhrase(phrase);
+      if (!phrase.isEmpty())
+        result.phrases.push_back(phrase);
+      if (result.phrases.size() >= AppConfig::LLM_MAX_PHRASES_PER_BATCH)
+        break;
+    }
+  }
+  else
+  {
+    // Модель вернула одну фразу без массива — принимаем её как пачку из одной.
+    const String single = trimPhrase(text);
+    if (!single.isEmpty())
+      result.phrases.push_back(single);
+  }
+
+  if (result.phrases.empty())
+  {
+    result.error = "no phrases in response. Raw: " + response;
     if (AppConfig::SERIAL_LOG_ENABLED)
-      Serial.println("[LLM] empty phrase in response");
+      Serial.println("[LLM] empty phrase list");
     return result;
   }
 
   result.ok = true;
-  result.phrase = text;
   result.rawResponse = response; // Сохраняем сырой ответ для вывода в веб-интерфейсе
   if (AppConfig::SERIAL_LOG_ENABLED)
-    Serial.println("[LLM] phrase -> " + result.phrase);
+    Serial.println("[LLM] phrases -> " + String(result.phrases.size()));
   return result;
 }

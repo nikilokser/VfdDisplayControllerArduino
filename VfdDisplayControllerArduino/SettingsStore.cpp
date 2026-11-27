@@ -45,6 +45,7 @@ AppSettings SettingsStore::load()
   if (settings.rotateIntervalSec == 0)
     settings.rotateIntervalSec = defs.rotateIntervalSec;
   settings.openRouterEnabled = prefs_.getBool("oren", false);
+  settings.llmUrl = prefs_.getString("llmurl", "");
   settings.openRouterApiKey = prefs_.getString("orkey", "");
   settings.openRouterPrompt = prefs_.getString("orprompt", defs.openRouterPrompt.c_str());
   settings.openRouterModel = prefs_.getString("ormodel", defs.openRouterModel.c_str());
@@ -96,6 +97,7 @@ bool SettingsStore::save(const AppSettings &settings)
   ok &= prefs_.putBool("auto", settings.autoMode) == 1;
   ok &= prefs_.putUInt("rotsec", settings.rotateIntervalSec) == 4;
   ok &= prefs_.putBool("oren", settings.openRouterEnabled) == 1;
+  ok &= prefs_.putString("llmurl", settings.llmUrl) >= 0;
   ok &= prefs_.putString("orkey", settings.openRouterApiKey) >= 0;
   ok &= prefs_.putString("orprompt", settings.openRouterPrompt) >= 0;
   ok &= prefs_.putString("ormodel", settings.openRouterModel) >= 0;
@@ -144,7 +146,7 @@ AppDefaults SettingsStore::loadDefaults()
   d.phrases = AppConfig::DEFAULT_PHRASES;
   d.rotateIntervalSec = AppConfig::DEFAULT_ROTATE_INTERVAL_SEC;
   d.openRouterModel = AppConfig::DEFAULT_OPENROUTER_MODEL;
-  d.openRouterPrompt = "Придумай одну короткую фразу для VFD дисплея на русском языке. Не длиннее 80 символов. Без кавычек, без пояснений, только итоговая фраза.";
+  d.openRouterPrompt = AppConfig::DEFAULT_LLM_PROMPT;
   Preferences defPrefs;
   if (!defPrefs.begin("vfddef", true))
     return d;

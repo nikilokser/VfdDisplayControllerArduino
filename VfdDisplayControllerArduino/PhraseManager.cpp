@@ -52,10 +52,16 @@ bool PhraseManager::shouldAdvance(const AppSettings &settings) const
 {
   if (!settings.autoMode)
     return false;
-  const unsigned long intervalMs = (settings.rotateIntervalSec == 0 ? AppConfig::DEFAULT_ROTATE_INTERVAL_SEC
-                                                                    : settings.rotateIntervalSec) *
-                                   1000UL;
-  return millis() - lastSwitchMs_ >= intervalMs;
+  uint32_t intervalSec = (settings.rotateIntervalSec == 0 ? AppConfig::DEFAULT_ROTATE_INTERVAL_SEC
+                                                          : settings.rotateIntervalSec);
+  // После сбоя LLM не ждём полного интервала ротации: повторяем запрос
+  // через LLM_RETRY_INTERVAL_SEC (но не чаще, чем раз в ротацию).
+  if (lastLlmFailed_ && llmQueue_.empty() && settings.openRouterEnabled &&
+      AppConfig::LLM_RETRY_INTERVAL_SEC < intervalSec)
+  {
+    intervalSec = AppConfig::LLM_RETRY_INTERVAL_SEC;
+  }
+  return millis() - lastSwitchMs_ >= (unsigned long)intervalSec * 1000UL;
 }
 
 void PhraseManager::rebuildFromSettings(const AppSettings &settings)
@@ -106,6 +112,28 @@ bool PhraseManager::readyForLlmRequest() const
   return millis() - lastLlmAttemptMs_ >= AppConfig::OPENROUTER_MIN_REFRESH_MS;
 }
 
+// Запоминаем показанные фразы (любого источника), чтобы LLM их не повторяла.
+void PhraseManager::pushRecent(const String &text)
+{
+  if (text.isEmpty())
+    return;
+  recent_.push_back(text);
+  while (recent_.size() > 3)
+    recent_.erase(recent_.begin());
+}
+
+String PhraseManager::recentJoined() const
+{
+  String out;
+  for (size_t i = 0; i < recent_.size(); ++i)
+  {
+    if (i > 0)
+      out += ", ";
+    out += "«" + recent_[i] + "»";
+  }
+  return out;
+}
+
 String PhraseManager::nextText(const AppSettings &settings, OpenRouterService &llm, const String &location,
                                const String &timeText, const WeatherData &weather, const String &dayOfWeek,
                                const String &season, String &infoMessage, bool forced)
@@ -121,22 +149,46 @@ String PhraseManager::nextText(const AppSettings &settings, OpenRouterService &l
     return currentText_;
   }
 
-  // При принудительном вызове (кнопка) пропускаем кулдаун; иначе проверяем его
+  // Ротация по очереди из пачки: новый запрос не нужен, пока пачка не кончилась
+  if (settings.openRouterEnabled && !forced && !llmQueue_.empty())
+  {
+    currentText_ = llmQueue_.front();
+    llmQueue_.erase(llmQueue_.begin());
+    currentSource_ = "llm";
+    infoMessage = "";
+    pushRecent(currentText_);
+    if (AppConfig::SERIAL_LOG_ENABLED)
+      Serial.println("[Phrases] source=llm queue=" + String(llmQueue_.size()));
+    return currentText_;
+  }
+
+  // Нужна новая пачка: принудительно (кнопка) либо очередь пуста и кулдаун прошёл
   if (settings.openRouterEnabled && (forced || readyForLlmRequest()))
   {
     lastLlmAttemptMs_ = millis();
-    const LlmResult llmResult = llm.generatePhrase(settings, location, timeText, weather, dayOfWeek, season);
-    if (llmResult.ok)
+    const LlmResult llmResult = llm.generatePhrase(settings, location, timeText, weather, dayOfWeek, season,
+                                                   recentJoined());
+    if (llmResult.ok && !llmResult.phrases.empty())
     {
-      currentText_ = llmResult.phrase;
+      currentText_ = llmResult.phrases.front();
+      llmQueue_.assign(llmResult.phrases.begin() + 1, llmResult.phrases.end());
+      if (llmQueue_.size() > AppConfig::LLM_MAX_PHRASES_PER_BATCH)
+        llmQueue_.resize(AppConfig::LLM_MAX_PHRASES_PER_BATCH);
       currentSource_ = "llm";
       infoMessage = "";
       ++llmOkCount_;
+      lastLlmFailed_ = false;
+      pushRecent(currentText_);
       if (AppConfig::SERIAL_LOG_ENABLED)
-        Serial.println("[Phrases] source=llm");
+      {
+        Serial.println("[Phrases] source=llm batch=" + String(llmResult.phrases.size()) +
+                       " queue=" + String(llmQueue_.size()));
+      }
       return currentText_;
     }
     ++llmErrCount_;
+    lastLlmFailed_ = true;
+    llmQueue_.clear();
     infoMessage = "LLM fallback";
     if (AppConfig::SERIAL_LOG_ENABLED)
       Serial.println("[Phrases] llm failed, fallback to dictionary");
@@ -148,6 +200,7 @@ String PhraseManager::nextText(const AppSettings &settings, OpenRouterService &l
 
   currentText_ = nextLocalPhrase();
   currentSource_ = "dictionary";
+  pushRecent(currentText_);
   if (AppConfig::SERIAL_LOG_ENABLED)
     Serial.println("[Phrases] source=dictionary");
   return currentText_;

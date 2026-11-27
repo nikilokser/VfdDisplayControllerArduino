@@ -24,13 +24,18 @@ private:
   void rebuildFromSettings(const AppSettings &settings);
   String nextLocalPhrase();
   bool readyForLlmRequest() const;
+  void pushRecent(const String &text);
+  String recentJoined() const;
 
   std::vector<String> phrases_;
+  std::vector<String> llmQueue_; // оставшиеся фразы из последней пачки LLM
+  std::vector<String> recent_;   // последние показанные фразы (анти-повтор для LLM)
   size_t index_ = 0;
   String currentText_;
   String currentSource_ = "manual";
   unsigned long lastSwitchMs_ = 0;
   unsigned long lastLlmAttemptMs_ = 0;
+  bool lastLlmFailed_ = false;
   uint32_t llmOkCount_ = 0;
   uint32_t llmErrCount_ = 0;
 };

@@ -21,11 +21,28 @@ namespace AppConfig
     constexpr unsigned long CLOCK_REFRESH_INTERVAL_MS = 1000;
     constexpr unsigned long DISPLAY_SCROLL_INTERVAL_MS = 300;
     constexpr unsigned long STATUS_MESSAGE_TTL_MS = 5000;
-    constexpr unsigned long OPENROUTER_MIN_REFRESH_MS = 30UL * 1000UL;
-    constexpr unsigned long OPENROUTER_HTTP_TIMEOUT_MS = 15000;
+    constexpr unsigned long OPENROUTER_MIN_REFRESH_MS = 30UL * 1000UL; // кулдаун между запросами к LLM
+    constexpr unsigned long LLM_HTTP_TIMEOUT_MS = 30000;
     constexpr size_t DISPLAY_COLS = 20;
     constexpr size_t DISPLAY_ROWS = 2;
     constexpr size_t MAX_PHRASE_LENGTH = 160;
+
+    // LLM: базовый URL OpenAI-совместимого API. Хранится в настройках (NVS llmurl),
+    // это значение используется если поле пустое.
+    constexpr char DEFAULT_LLM_URL[] = "https://ai.sverk.tech/v1";
+    // GLM на reasoning_effort=low: ~2-3 c на пачку фраз. Qwen отключает thinking только
+    // через "none" (см. OpenRouterService::generatePhrase).
+    constexpr char DEFAULT_OPENROUTER_MODEL[] = "glm-5.3-flash-local-abl";
+    constexpr char DEFAULT_LLM_PROMPT[] =
+        "Сделай 6 разных фраз для моей девушки от имени домашнего дисплея: 2 обычных тёплых комплимента, "
+        "2 флиртовые подкатки, 2 откровенно пошлые. Обращайся на «ты». Без штампов, разные по структуре и длине.";
+    constexpr char LLM_SYSTEM_PROMPT[] =
+        "Ты — домашний вакуумно-люминесцентный дисплей, который влюблённо подшучивает над своей хозяйкой. "
+        "Пиши короткие живые фразы на русском от лица дисплея, можно с отсылками к сегментам, люминофору, "
+        "пикселям, яркости. Обращайся на «ты». Верни только JSON-массив строк, без markdown и пояснений. "
+        "Каждая фраза не длиннее 80 символов.";
+    constexpr size_t LLM_MAX_PHRASES_PER_BATCH = 12;
+    constexpr uint32_t LLM_RETRY_INTERVAL_SEC = 300; // повторная попытка запроса после сбоя
 
     constexpr char NVS_NAMESPACE[] = "vfdcfg";
     constexpr char DEFAULT_TIMEZONE[] = "+7";
@@ -33,12 +50,7 @@ namespace AppConfig
     constexpr char DEFAULT_TEXT[] = "Привет мир!";
     constexpr char DEFAULT_PHRASES[] =
         "Приятного дня\nУлыбнись миру\nТы молодец\nВсё получится\nКаждый день - новый шанс";
-    constexpr uint32_t DEFAULT_ROTATE_INTERVAL_SEC = 20;
-    // Модель по умолчанию. Используем конкретную бесплатную модель без reasoning (вместо openrouter/free, которая может выдать reasoning)
-    constexpr char DEFAULT_OPENROUTER_MODEL[] = "meta-llama/llama-3.2-3b-instruct:free";
-    constexpr char WEATHER_HOST[] = "api.open-meteo.com";
-    constexpr char GEOCODE_HOST[] = "geocoding-api.open-meteo.com";
-    constexpr char OPENROUTER_HOST[] = "openrouter.ai";
+    constexpr uint32_t DEFAULT_ROTATE_INTERVAL_SEC = 3600; // фраза меняется раз в час
     constexpr char NTP_SERVER_1[] = "pool.ntp.org";
     constexpr char NTP_SERVER_2[] = "time.nist.gov";
 } // namespace AppConfig
