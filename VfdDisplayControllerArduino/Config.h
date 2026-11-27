@@ -22,7 +22,7 @@ namespace AppConfig
     constexpr unsigned long DISPLAY_SCROLL_INTERVAL_MS = 300;
     constexpr unsigned long STATUS_MESSAGE_TTL_MS = 5000;
     constexpr unsigned long OPENROUTER_MIN_REFRESH_MS = 30UL * 1000UL; // кулдаун между запросами к LLM
-    constexpr unsigned long LLM_HTTP_TIMEOUT_MS = 30000;
+    constexpr unsigned long LLM_HTTP_TIMEOUT_MS = 60000; // vLLM иногда задумывается под нагрузкой >30 c
     constexpr size_t DISPLAY_COLS = 20;
     constexpr size_t DISPLAY_ROWS = 2;
     constexpr size_t MAX_PHRASE_LENGTH = 160;
